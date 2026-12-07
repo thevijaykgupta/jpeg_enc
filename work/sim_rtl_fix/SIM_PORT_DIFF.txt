@@ -1,0 +1,1747 @@
+Only in sim_rtl: SIM_PORT_DIFF.txt
+diff -r proj/rtl/dct_1d_real.sv sim_rtl/dct_1d_real.sv
+1,111c1,172
+< `timescale 1ns / 1ps
+< 
+< // =============================================================================
+< // Resource-Efficient 8-Point 1D DCT
+< // Calculates one frequency component (k) per cycle.
+< // Uses 8 multipliers.
+< // =============================================================================
+< 
+< module dct_1d_real (
+<     input  logic        clk,
+<     input  logic        rst_n,
+< 
+<     // AXI4-Stream Input (16-bit signed to handle intermediate DCT values)
+<     input  logic signed [15:0] s_axis_tdata,
+<     input  logic               s_axis_tvalid,
+<     output logic               s_axis_tready,
+<     input  logic               s_axis_tlast,
+< 
+<     // AXI4-Stream Output (16-bit signed)
+<     output logic signed [15:0] m_axis_tdata,
+<     output logic               m_axis_tvalid,
+<     input  logic               m_axis_tready,
+<     output logic               m_axis_tlast
+< );
+< 
+<     // DCT Coefficients ROM (scaled by 256 for fixed-point)
+<     // Formula: 128 * C(u) * cos(((2x+1)*u*pi)/16), where C(0) = 1/sqrt(2)
+<     localparam logic signed [15:0] DCT_COEFF [0:63] = '{
+<           91,   91,   91,   91,   91,   91,   91,   91,
+<          126,  106,   71,   25,  -25,  -71, -106, -126,
+<          118,   49,  -49, -118, -118,  -49,   49,  118,
+<          106,  -25, -126,  -71,   71,  126,   25, -106,
+<           91,  -91,  -91,   91,   91,  -91,  -91,   91,
+<           71, -126,   25,  106, -106,  -25,  126,  -71,
+<           49, -118,  118,  -49,  -49,  118, -118,   49,
+<           25,  -71,  106, -126,  126, -106,   71,  -25
+<     };
+< 
+<     logic signed [15:0] sample_buf [0:7];
+<     logic [2:0]         sample_cnt;
+<     logic [2:0]         k_cnt;
+<     logic               last_latch;
+<     
+<     typedef enum logic [1:0] {IDLE, COMPUTE, DONE} state_t;
+<     state_t state;
+< 
+<     logic stall;
+<     assign stall = m_axis_tvalid && !m_axis_tready;
+<     assign s_axis_tready = (state == IDLE) && !stall;
+< 
+<     logic signed [31:0] acc;
+<     logic signed [15:0] out_buf [0:7];
+< 
+<     always_ff @(posedge clk or negedge rst_n) begin
+<         if (!rst_n) begin
+<             state <= IDLE;
+<             sample_cnt <= 3'd0;
+<             k_cnt <= 3'd0;
+<             last_latch <= 1'b0;
+<             m_axis_tvalid <= 1'b0;
+<             m_axis_tlast <= 1'b0;
+<         end else if (!stall) begin
+<             case (state)
+<                 IDLE: begin
+<                     m_axis_tvalid <= 1'b0;
+<                     if (s_axis_tvalid && s_axis_tready) begin
+<                         sample_buf[sample_cnt] <= s_axis_tdata;
+<                         if (sample_cnt == 0) $display("TIME: %0t | DCT IN[0] = %0d", $time, s_axis_tdata);
+<                         if (sample_cnt == 3'd7) begin
+<                             sample_cnt <= 3'd0;
+<                             state <= COMPUTE;
+<                             k_cnt <= 3'd0;
+<                             last_latch <= s_axis_tlast;
+<                         end else begin
+<                             sample_cnt <= sample_cnt + 1'b1;
+<                         end
+<                     end
+<                 end
+< 
+<                 COMPUTE: begin
+<                     acc = 32'sd0;
+<                     for (int n = 0; n < 8; n++) begin
+<                         acc = acc + (sample_buf[n] * DCT_COEFF[k_cnt*8 + n]);
+<                     end
+<                     out_buf[k_cnt] <= 16'((acc + 32'sd128) >>> 8);
+<                     
+<                     if (k_cnt == 3'd7) begin
+<                         state <= DONE;
+<                         k_cnt <= 3'd0;
+<                     end else begin
+<                         k_cnt <= k_cnt + 1'b1;
+<                     end
+<                 end
+< 
+<                 DONE: begin
+<                     m_axis_tdata <= out_buf[k_cnt];
+<                     m_axis_tvalid <= 1'b1;
+<                     m_axis_tlast <= (k_cnt == 3'd7) && last_latch;
+<                     
+<                     if (k_cnt == 3'd7) begin
+<                         state <= IDLE;
+<                         k_cnt <= 3'd0;
+<                         last_latch <= 1'b0;
+<                     end else begin
+<                         k_cnt <= k_cnt + 1'b1;
+<                     end
+<                 end
+<             endcase
+<         end
+<     end
+< 
+---
+> `timescale 1ns / 1ps
+> 
+> // =============================================================================
+> // Resource-Efficient 8-Point 1D DCT
+> // Calculates one frequency component (k) per cycle.
+> // Uses 8 multipliers.
+> // =============================================================================
+> 
+> module dct_1d_real (
+>     input  logic        clk,
+>     input  logic        rst_n,
+> 
+>     // AXI4-Stream Input (16-bit signed to handle intermediate DCT values)
+>     input  logic signed [15:0] s_axis_tdata,
+>     input  logic               s_axis_tvalid,
+>     output logic               s_axis_tready,
+>     input  logic               s_axis_tlast,
+> 
+>     // AXI4-Stream Output (16-bit signed)
+>     output logic signed [15:0] m_axis_tdata,
+>     output logic               m_axis_tvalid,
+>     input  logic               m_axis_tready,
+>     output logic               m_axis_tlast
+> );
+> 
+>     // DCT Coefficients ROM (scaled by 256 for fixed-point)
+>     // Formula: 128 * C(u) * cos(((2x+1)*u*pi)/16), where C(0) = 1/sqrt(2)
+>     // [SIM-PORT] Icarus Verilog does not support unpacked-array localparams;
+>     // DCT_COEFF is provided by an equivalent case function with identical values.
+>     function automatic logic signed [15:0] dct_coeff(input logic [5:0] idx);
+>         case (idx)
+>             6'd0: dct_coeff = 16'sd91;
+>             6'd1: dct_coeff = 16'sd91;
+>             6'd2: dct_coeff = 16'sd91;
+>             6'd3: dct_coeff = 16'sd91;
+>             6'd4: dct_coeff = 16'sd91;
+>             6'd5: dct_coeff = 16'sd91;
+>             6'd6: dct_coeff = 16'sd91;
+>             6'd7: dct_coeff = 16'sd91;
+>             6'd8: dct_coeff = 16'sd126;
+>             6'd9: dct_coeff = 16'sd106;
+>             6'd10: dct_coeff = 16'sd71;
+>             6'd11: dct_coeff = 16'sd25;
+>             6'd12: dct_coeff = -16'sd25;
+>             6'd13: dct_coeff = -16'sd71;
+>             6'd14: dct_coeff = -16'sd106;
+>             6'd15: dct_coeff = -16'sd126;
+>             6'd16: dct_coeff = 16'sd118;
+>             6'd17: dct_coeff = 16'sd49;
+>             6'd18: dct_coeff = -16'sd49;
+>             6'd19: dct_coeff = -16'sd118;
+>             6'd20: dct_coeff = -16'sd118;
+>             6'd21: dct_coeff = -16'sd49;
+>             6'd22: dct_coeff = 16'sd49;
+>             6'd23: dct_coeff = 16'sd118;
+>             6'd24: dct_coeff = 16'sd106;
+>             6'd25: dct_coeff = -16'sd25;
+>             6'd26: dct_coeff = -16'sd126;
+>             6'd27: dct_coeff = -16'sd71;
+>             6'd28: dct_coeff = 16'sd71;
+>             6'd29: dct_coeff = 16'sd126;
+>             6'd30: dct_coeff = 16'sd25;
+>             6'd31: dct_coeff = -16'sd106;
+>             6'd32: dct_coeff = 16'sd91;
+>             6'd33: dct_coeff = -16'sd91;
+>             6'd34: dct_coeff = -16'sd91;
+>             6'd35: dct_coeff = 16'sd91;
+>             6'd36: dct_coeff = 16'sd91;
+>             6'd37: dct_coeff = -16'sd91;
+>             6'd38: dct_coeff = -16'sd91;
+>             6'd39: dct_coeff = 16'sd91;
+>             6'd40: dct_coeff = 16'sd71;
+>             6'd41: dct_coeff = -16'sd126;
+>             6'd42: dct_coeff = 16'sd25;
+>             6'd43: dct_coeff = 16'sd106;
+>             6'd44: dct_coeff = -16'sd106;
+>             6'd45: dct_coeff = -16'sd25;
+>             6'd46: dct_coeff = 16'sd126;
+>             6'd47: dct_coeff = -16'sd71;
+>             6'd48: dct_coeff = 16'sd49;
+>             6'd49: dct_coeff = -16'sd118;
+>             6'd50: dct_coeff = 16'sd118;
+>             6'd51: dct_coeff = -16'sd49;
+>             6'd52: dct_coeff = -16'sd49;
+>             6'd53: dct_coeff = 16'sd118;
+>             6'd54: dct_coeff = -16'sd118;
+>             6'd55: dct_coeff = 16'sd49;
+>             6'd56: dct_coeff = 16'sd25;
+>             6'd57: dct_coeff = -16'sd71;
+>             6'd58: dct_coeff = 16'sd106;
+>             6'd59: dct_coeff = -16'sd126;
+>             6'd60: dct_coeff = 16'sd126;
+>             6'd61: dct_coeff = -16'sd106;
+>             6'd62: dct_coeff = 16'sd71;
+>             6'd63: dct_coeff = -16'sd25;
+>             default: dct_coeff = '0;
+>         endcase
+>     endfunction
+> 
+>     logic signed [15:0] sample_buf [0:7];
+>     logic [2:0]         sample_cnt;
+>     logic [2:0]         k_cnt;
+>     logic               last_latch;
+>     
+>     typedef enum logic [1:0] {IDLE, COMPUTE, DONE} state_t;
+>     state_t state;
+> 
+>     logic stall;
+>     assign stall = m_axis_tvalid && !m_axis_tready;
+>     assign s_axis_tready = (state == IDLE) && !stall;
+> 
+>     logic signed [31:0] acc;
+>     logic signed [15:0] out_buf [0:7];
+> 
+>     always_ff @(posedge clk or negedge rst_n) begin
+>         if (!rst_n) begin
+>             state <= IDLE;
+>             sample_cnt <= 3'd0;
+>             k_cnt <= 3'd0;
+>             last_latch <= 1'b0;
+>             m_axis_tvalid <= 1'b0;
+>             m_axis_tlast <= 1'b0;
+>         end else if (!stall) begin
+>             case (state)
+>                 IDLE: begin
+>                     m_axis_tvalid <= 1'b0;
+>                     if (s_axis_tvalid && s_axis_tready) begin
+>                         sample_buf[sample_cnt] <= s_axis_tdata;
+>                         if (sample_cnt == 0) $display("TIME: %0t | DCT IN[0] = %0d", $time, s_axis_tdata);
+>                         if (sample_cnt == 3'd7) begin
+>                             sample_cnt <= 3'd0;
+>                             state <= COMPUTE;
+>                             k_cnt <= 3'd0;
+>                             last_latch <= s_axis_tlast;
+>                         end else begin
+>                             sample_cnt <= sample_cnt + 1'b1;
+>                         end
+>                     end
+>                 end
+> 
+>                 COMPUTE: begin
+>                     acc = 32'sd0;
+>                     for (int n = 0; n < 8; n++) begin
+>                         acc = acc + (sample_buf[n] * dct_coeff(6'(k_cnt*8 + n)));
+>                     end
+>                     out_buf[k_cnt] <= 16'((acc + 32'sd128) >>> 8);
+>                     
+>                     if (k_cnt == 3'd7) begin
+>                         state <= DONE;
+>                         k_cnt <= 3'd0;
+>                     end else begin
+>                         k_cnt <= k_cnt + 1'b1;
+>                     end
+>                 end
+> 
+>                 DONE: begin
+>                     m_axis_tdata <= out_buf[k_cnt];
+>                     m_axis_tvalid <= 1'b1;
+>                     m_axis_tlast <= (k_cnt == 3'd7) && last_latch;
+>                     
+>                     if (k_cnt == 3'd7) begin
+>                         state <= IDLE;
+>                         k_cnt <= 3'd0;
+>                         last_latch <= 1'b0;
+>                     end else begin
+>                         k_cnt <= k_cnt + 1'b1;
+>                     end
+>                 end
+>             endcase
+>         end
+>     end
+> 
+diff -r proj/rtl/huffman_encoder.sv sim_rtl/huffman_encoder.sv
+1,266c1,266
+< `timescale 1ns / 1ps
+< 
+< import jpeg_huffman_pkg::*;
+< 
+< module huffman_encoder (
+<     input  logic        clk,
+<     input  logic        rst_n,
+< 
+<     // AXI4-Stream Input (Zig-Zag ordered 12-bit coefficients)
+<     input  logic signed [11:0] s_axis_tdata,
+<     input  logic        s_axis_tvalid,
+<     output logic        s_axis_tready,
+<     input  logic        s_axis_tlast,
+< 
+<     // AXI4-Stream Output (Compressed Data / JPEG bitstream)
+<     output logic [7:0]  m_axis_tdata,
+<     output logic        m_axis_tvalid,
+<     input  logic        m_axis_tready,
+<     output logic        m_axis_tlast
+< );
+< 
+<     typedef enum logic [2:0] {
+<         IDLE        = 3'd0,
+<         ENCODE_DC   = 3'd1,
+<         SCAN_AC     = 3'd2,
+<         ENCODE_AC   = 3'd3,
+<         SEND_EOB    = 3'd4,
+<         FLUSH       = 3'd5
+<     } state_t;
+< 
+<     state_t state = IDLE;
+< 
+<     logic signed [11:0] coeff_buf [0:63];
+<     logic [5:0]         coeff_ptr = 0;
+<     logic signed [11:0] prev_dc = 0;
+<     logic [5:0]         zero_run = 0;
+<     logic [6:0]         ac_idx = 0;
+< 
+<     logic [63:0] bit_buffer = 0;
+<     logic [6:0]  bit_count = 0;
+<     logic        last_was_ff = 0;
+<     logic        is_last_block = 0;
+< 
+<     // Output stall: downstream is not ready to accept
+<     logic out_stall;
+<     assign out_stall = m_axis_tvalid && !m_axis_tready;
+< 
+<     // FIX (Bug #3): Input acceptance in IDLE is fully DECOUPLED from output stall.
+<     // The coefficient collection buffer (coeff_buf) is independent of bit_buffer,
+<     // so we must never block incoming coefficients due to downstream pressure.
+<     assign s_axis_tready = (state == IDLE);
+< 
+<     // Helper function for JPEG category
+<     function automatic [3:0] get_category(logic signed [11:0] val);
+<         logic [11:0] abs_v;
+<         abs_v = (val < 0) ? -val : val;
+<         if (abs_v == 0) return 4'd0;
+<         if (abs_v < 2)    return 4'd1;
+<         if (abs_v < 4)    return 4'd2;
+<         if (abs_v < 8)    return 4'd3;
+<         if (abs_v < 16)   return 4'd4;
+<         if (abs_v < 32)   return 4'd5;
+<         if (abs_v < 64)   return 4'd6;
+<         if (abs_v < 128)  return 4'd7;
+<         if (abs_v < 256)  return 4'd8;
+<         if (abs_v < 512)  return 4'd9;
+<         if (abs_v < 1024) return 4'd10;
+<         return 4'd11;
+<     endfunction
+< 
+<     huff_code_t huff_res;
+<     logic [3:0] cat;
+<     logic signed [11:0] diff;
+<     logic [15:0] amp_code;
+<     logic [3:0] amp_len;
+< 
+<     logic [63:0] next_bit_buffer;
+<     logic [6:0]  next_bit_count;
+< 
+<     logic [7:0] current_byte;
+< 
+<     always_ff @(posedge clk or negedge rst_n) begin
+<         if (!rst_n) begin
+<             state         <= IDLE;
+<             prev_dc       <= 12'sd0;
+<             coeff_ptr     <= 6'd0;
+<             bit_buffer    <= 64'd0;
+<             bit_count     <= 7'd0;
+<             last_was_ff   <= 1'b0;
+<             is_last_block <= 1'b0;
+<             m_axis_tvalid <= 1'b0;
+<             m_axis_tlast  <= 1'b0;
+<             m_axis_tdata  <= 8'd0;
+<         end else begin
+< 
+<             // 1. Clear valid outputs if accepted
+<             if (m_axis_tready) begin
+<                 m_axis_tvalid <= 1'b0;
+<                 m_axis_tlast  <= 1'b0;
+<             end
+< 
+<             next_bit_count = bit_count;
+<             next_bit_buffer = bit_buffer;
+< 
+<             // 2. Main State Machine
+<             // FIX (Bug #3): IDLE is ALWAYS entered and processes coefficients
+<             // independently of output stall — the coeff_buf is separate from bit_buffer.
+<             // All encoding states (ENCODE_DC through FLUSH) are stall-gated to prevent
+<             // bit_buffer overflow: with 64-bit buffer and 16+ bit codes per cycle,
+<             // running while stalled would overflow the buffer and corrupt the stream.
+<             case (state)
+<                 IDLE: begin
+<                     // Always collect coefficients — decoupled from output backpressure
+<                     if (s_axis_tvalid && s_axis_tready) begin
+<                         coeff_buf[coeff_ptr] <= s_axis_tdata;
+<                         if (s_axis_tlast && coeff_ptr == 63) is_last_block <= 1'b1;
+<                         coeff_ptr <= coeff_ptr + 1'b1;
+<                         if (s_axis_tlast || coeff_ptr == 63) begin
+<                             state     <= ENCODE_DC;
+<                             coeff_ptr <= 6'd0;
+<                         end
+<                     end
+<                 end
+< 
+<                 default: begin
+<                     // Encoding states: gated by !out_stall to prevent bit_buffer overflow.
+<                     // With m_axis_tready=0 for N cycles, each encoding state adds up to
+<                     // 26 bits/cycle. Without this guard, 64-bit bit_buffer overflows in 2-3 cycles.
+<                     if (!out_stall) begin
+<                         case (state)
+<                             ENCODE_DC: begin
+<                                 diff = coeff_buf[0] - prev_dc;
+<                                 cat = get_category(diff);
+<                                 huff_res = get_dc_lum_huff(cat);
+<                                 amp_len = cat;
+<                                 amp_code = (diff >= 0) ? diff[11:0] : (diff - 1);
+< 
+<                                 next_bit_buffer = (next_bit_buffer << huff_res.length) | {48'd0, huff_res.code & ((1 << huff_res.length) - 1)};
+<                                 next_bit_count = next_bit_count + huff_res.length;
+<                                 next_bit_buffer = (next_bit_buffer << amp_len) | {48'd0, amp_code & ((1 << amp_len) - 1)};
+<                                 next_bit_count = next_bit_count + amp_len;
+< 
+<                                 prev_dc  <= coeff_buf[0];
+<                                 ac_idx   <= 7'd1;
+<                                 zero_run <= 6'd0;
+<                                 state    <= SCAN_AC;
+<                             end
+< 
+<                             SCAN_AC: begin
+<                                 if (ac_idx == 64) begin
+<                                     state <= SEND_EOB;
+<                                 end else if (coeff_buf[ac_idx] == 0) begin
+<                                     zero_run <= zero_run + 1'b1;
+<                                     ac_idx   <= ac_idx + 1'b1;
+<                                 end else begin
+<                                     state <= ENCODE_AC;
+<                                 end
+<                             end
+< 
+<                             ENCODE_AC: begin
+<                                 if (zero_run >= 16) begin
+<                                     huff_res = get_ac_lum_huff(8'hF0);
+<                                     next_bit_buffer = (next_bit_buffer << huff_res.length) | {48'd0, huff_res.code & ((1 << huff_res.length) - 1)};
+<                                     next_bit_count = next_bit_count + huff_res.length;
+<                                     zero_run <= zero_run - 6'd16;
+<                                 end else begin
+<                                     cat = get_category(coeff_buf[ac_idx]);
+<                                     huff_res = get_ac_lum_huff({zero_run[3:0], cat});
+<                                     amp_len = cat;
+<                                     amp_code = (coeff_buf[ac_idx] >= 0) ? coeff_buf[ac_idx][11:0] : (coeff_buf[ac_idx] - 1);
+< 
+<                                     next_bit_buffer = (next_bit_buffer << huff_res.length) | {48'd0, huff_res.code & ((1 << huff_res.length) - 1)};
+<                                     next_bit_count = next_bit_count + huff_res.length;
+<                                     next_bit_buffer = (next_bit_buffer << amp_len) | {48'd0, amp_code & ((1 << amp_len) - 1)};
+<                                     next_bit_count = next_bit_count + amp_len;
+< 
+<                                     zero_run <= 6'd0;
+<                                     ac_idx   <= ac_idx + 1'b1;
+<                                     state    <= SCAN_AC;
+<                                 end
+<                             end
+< 
+<                             SEND_EOB: begin
+<                                 if (zero_run > 0 || (ac_idx == 64 && coeff_buf[63] == 0)) begin
+<                                     huff_res = get_ac_lum_huff(8'h00);
+<                                     next_bit_buffer = (next_bit_buffer << huff_res.length) | {48'd0, huff_res.code & ((1 << huff_res.length) - 1)};
+<                                     next_bit_count = next_bit_count + huff_res.length;
+<                                 end
+<                                 if (is_last_block) begin
+<                                     state <= FLUSH;
+<                                 end else begin
+<                                     state <= IDLE;
+<                                 end
+<                             end
+< 
+<                             // FIX (Bug #6 + #7): FLUSH stays until ALL bits are drained,
+<                             // no pending 0xFF stuffing, and output port is idle.
+<                             FLUSH: begin
+<                                 if (!m_axis_tvalid && next_bit_count == 0 && !last_was_ff) begin
+<                                     state         <= IDLE;
+<                                     is_last_block <= 1'b0;
+<                                 end
+<                             end
+< 
+<                             default: ;
+<                         endcase
+<                     end
+<                 end
+<             endcase
+< 
+<             // 3. Centralized Bit-to-Byte Emission (Consuming bits from buffer)
+<             // This block runs whenever the output port can accept data.
+<             if (!m_axis_tvalid || m_axis_tready) begin
+<                 if (last_was_ff) begin
+<                     // Emit mandatory 0x00 byte stuffing after 0xFF
+<                     m_axis_tdata  <= 8'h00;
+<                     m_axis_tvalid <= 1'b1;
+<                     last_was_ff   <= 1'b0;
+<                     // If we are in FLUSH and this stuffing byte is the last thing,
+<                     // assert tlast now.
+<                     if (state == FLUSH && next_bit_count == 0) begin
+<                         m_axis_tlast <= 1'b1;
+<                     end
+<                 end else if (next_bit_count >= 8) begin
+<                     // Emit a full byte from the top of the bit buffer
+<                     current_byte = (next_bit_buffer >> (next_bit_count - 8)) & 8'hFF;
+<                     m_axis_tdata  <= current_byte;
+<                     m_axis_tvalid <= 1'b1;
+<                     next_bit_count = next_bit_count - 8;
+<                     if (current_byte == 8'hFF) begin
+<                         // Need to emit 0x00 stuffing next — do NOT assert tlast yet
+<                         last_was_ff <= 1'b1;
+<                     end else if (state == FLUSH && next_bit_count == 0) begin
+<                         // This was the last real byte — terminate the stream
+<                         m_axis_tlast <= 1'b1;
+<                     end
+<                 end else if (state == FLUSH) begin
+<                     // FIX (Bug #7): Only enter here when state==FLUSH and 0 < bits < 8.
+<                     // Pad remaining bits with 1s (JPEG standard) to form a full byte.
+<                     // NEVER emit 0xFF with tlast (it's a reserved JPEG marker byte).
+<                     if (next_bit_count > 0) begin
+<                         // Shift remaining bits to MSB and fill LSBs with 1s
+<                         current_byte = ((next_bit_buffer & ((7'd1 << next_bit_count) - 1)) << (8 - next_bit_count))
+<                                        | ((8'd1 << (8 - next_bit_count)) - 1);
+<                         m_axis_tdata  <= current_byte;
+<                         m_axis_tvalid <= 1'b1;
+<                         next_bit_count = 0;
+<                         if (current_byte == 8'hFF) begin
+<                             // Even the padding byte hit 0xFF — must stuff it
+<                             last_was_ff <= 1'b1;
+<                             // tlast will be asserted after the 0x00 stuffing byte above
+<                         end else begin
+<                             m_axis_tlast <= 1'b1;
+<                         end
+<                     end
+<                     // If next_bit_count == 0 here, nothing to emit.
+<                     // The FLUSH state exit logic above will fire next cycle.
+<                 end
+<             end
+< 
+<             bit_count  <= next_bit_count;
+<             bit_buffer <= next_bit_buffer;
+<         end
+<     end
+< 
+< endmodule
+---
+> `timescale 1ns / 1ps
+> 
+> // [SIM-PORT] package import moved inside the module (Icarus $unit-scope limitation)
+> module huffman_encoder (
+>     input  logic        clk,
+>     input  logic        rst_n,
+> 
+>     // AXI4-Stream Input (Zig-Zag ordered 12-bit coefficients)
+>     input  logic signed [11:0] s_axis_tdata,
+>     input  logic        s_axis_tvalid,
+>     output logic        s_axis_tready,
+>     input  logic        s_axis_tlast,
+> 
+>     // AXI4-Stream Output (Compressed Data / JPEG bitstream)
+>     output logic [7:0]  m_axis_tdata,
+>     output logic        m_axis_tvalid,
+>     input  logic        m_axis_tready,
+>     output logic        m_axis_tlast
+> );
+>     import jpeg_huffman_pkg::*;
+> 
+>     typedef enum logic [2:0] {
+>         IDLE        = 3'd0,
+>         ENCODE_DC   = 3'd1,
+>         SCAN_AC     = 3'd2,
+>         ENCODE_AC   = 3'd3,
+>         SEND_EOB    = 3'd4,
+>         FLUSH       = 3'd5
+>     } state_t;
+> 
+>     state_t state = IDLE;
+> 
+>     logic signed [11:0] coeff_buf [0:63];
+>     logic [5:0]         coeff_ptr = 0;
+>     logic signed [11:0] prev_dc = 0;
+>     logic [5:0]         zero_run = 0;
+>     logic [6:0]         ac_idx = 0;
+> 
+>     logic [63:0] bit_buffer = 0;
+>     logic [6:0]  bit_count = 0;
+>     logic        last_was_ff = 0;
+>     logic        is_last_block = 0;
+> 
+>     // Output stall: downstream is not ready to accept
+>     logic out_stall;
+>     assign out_stall = m_axis_tvalid && !m_axis_tready;
+> 
+>     // FIX (Bug #3): Input acceptance in IDLE is fully DECOUPLED from output stall.
+>     // The coefficient collection buffer (coeff_buf) is independent of bit_buffer,
+>     // so we must never block incoming coefficients due to downstream pressure.
+>     assign s_axis_tready = (state == IDLE);
+> 
+>     // Helper function for JPEG category
+>     function automatic [3:0] get_category(logic signed [11:0] val);
+>         logic [11:0] abs_v;
+>         abs_v = (val < 0) ? -val : val;
+>         if (abs_v == 0) return 4'd0;
+>         if (abs_v < 2)    return 4'd1;
+>         if (abs_v < 4)    return 4'd2;
+>         if (abs_v < 8)    return 4'd3;
+>         if (abs_v < 16)   return 4'd4;
+>         if (abs_v < 32)   return 4'd5;
+>         if (abs_v < 64)   return 4'd6;
+>         if (abs_v < 128)  return 4'd7;
+>         if (abs_v < 256)  return 4'd8;
+>         if (abs_v < 512)  return 4'd9;
+>         if (abs_v < 1024) return 4'd10;
+>         return 4'd11;
+>     endfunction
+> 
+>     huff_code_t huff_res;
+>     logic [3:0] cat;
+>     logic signed [11:0] diff;
+>     logic [15:0] amp_code;
+>     logic [3:0] amp_len;
+> 
+>     logic [63:0] next_bit_buffer;
+>     logic [6:0]  next_bit_count;
+> 
+>     logic [7:0] current_byte;
+> 
+>     always_ff @(posedge clk or negedge rst_n) begin
+>         if (!rst_n) begin
+>             state         <= IDLE;
+>             prev_dc       <= 12'sd0;
+>             coeff_ptr     <= 6'd0;
+>             bit_buffer    <= 64'd0;
+>             bit_count     <= 7'd0;
+>             last_was_ff   <= 1'b0;
+>             is_last_block <= 1'b0;
+>             m_axis_tvalid <= 1'b0;
+>             m_axis_tlast  <= 1'b0;
+>             m_axis_tdata  <= 8'd0;
+>         end else begin
+> 
+>             // 1. Clear valid outputs if accepted
+>             if (m_axis_tready) begin
+>                 m_axis_tvalid <= 1'b0;
+>                 m_axis_tlast  <= 1'b0;
+>             end
+> 
+>             next_bit_count = bit_count;
+>             next_bit_buffer = bit_buffer;
+> 
+>             // 2. Main State Machine
+>             // FIX (Bug #3): IDLE is ALWAYS entered and processes coefficients
+>             // independently of output stall — the coeff_buf is separate from bit_buffer.
+>             // All encoding states (ENCODE_DC through FLUSH) are stall-gated to prevent
+>             // bit_buffer overflow: with 64-bit buffer and 16+ bit codes per cycle,
+>             // running while stalled would overflow the buffer and corrupt the stream.
+>             case (state)
+>                 IDLE: begin
+>                     // Always collect coefficients — decoupled from output backpressure
+>                     if (s_axis_tvalid && s_axis_tready) begin
+>                         coeff_buf[coeff_ptr] <= s_axis_tdata;
+>                         if (s_axis_tlast && coeff_ptr == 63) is_last_block <= 1'b1;
+>                         coeff_ptr <= coeff_ptr + 1'b1;
+>                         if (s_axis_tlast || coeff_ptr == 63) begin
+>                             state     <= ENCODE_DC;
+>                             coeff_ptr <= 6'd0;
+>                         end
+>                     end
+>                 end
+> 
+>                 default: begin
+>                     // Encoding states: gated by !out_stall to prevent bit_buffer overflow.
+>                     // With m_axis_tready=0 for N cycles, each encoding state adds up to
+>                     // 26 bits/cycle. Without this guard, 64-bit bit_buffer overflows in 2-3 cycles.
+>                     if (!out_stall) begin
+>                         case (state)
+>                             ENCODE_DC: begin
+>                                 diff = coeff_buf[0] - prev_dc;
+>                                 cat = get_category(diff);
+>                                 huff_res = get_dc_lum_huff(cat);
+>                                 amp_len = cat;
+>                                 amp_code = (diff >= 0) ? diff[11:0] : (diff - 1);
+> 
+>                                 next_bit_buffer = (next_bit_buffer << huff_res.length) | 64'(huff_res.code & ((1 << huff_res.length) - 1)) /* [SIM-PORT] was {48'd0, ...} */;
+>                                 next_bit_count = next_bit_count + huff_res.length;
+>                                 next_bit_buffer = (next_bit_buffer << amp_len) | 64'(amp_code & ((1 << amp_len) - 1)) /* [SIM-PORT] was {48'd0, ...} */;
+>                                 next_bit_count = next_bit_count + amp_len;
+> 
+>                                 prev_dc  <= coeff_buf[0];
+>                                 ac_idx   <= 7'd1;
+>                                 zero_run <= 6'd0;
+>                                 state    <= SCAN_AC;
+>                             end
+> 
+>                             SCAN_AC: begin
+>                                 if (ac_idx == 64) begin
+>                                     state <= SEND_EOB;
+>                                 end else if (coeff_buf[ac_idx] == 0) begin
+>                                     zero_run <= zero_run + 1'b1;
+>                                     ac_idx   <= ac_idx + 1'b1;
+>                                 end else begin
+>                                     state <= ENCODE_AC;
+>                                 end
+>                             end
+> 
+>                             ENCODE_AC: begin
+>                                 if (zero_run >= 16) begin
+>                                     huff_res = get_ac_lum_huff(8'hF0);
+>                                     next_bit_buffer = (next_bit_buffer << huff_res.length) | 64'(huff_res.code & ((1 << huff_res.length) - 1)) /* [SIM-PORT] was {48'd0, ...} */;
+>                                     next_bit_count = next_bit_count + huff_res.length;
+>                                     zero_run <= zero_run - 6'd16;
+>                                 end else begin
+>                                     cat = get_category(coeff_buf[ac_idx]);
+>                                     huff_res = get_ac_lum_huff({zero_run[3:0], cat});
+>                                     amp_len = cat;
+>                                     amp_code = (coeff_buf[ac_idx] >= 0) ? coeff_buf[ac_idx][11:0] : (coeff_buf[ac_idx] - 1);
+> 
+>                                     next_bit_buffer = (next_bit_buffer << huff_res.length) | 64'(huff_res.code & ((1 << huff_res.length) - 1)) /* [SIM-PORT] was {48'd0, ...} */;
+>                                     next_bit_count = next_bit_count + huff_res.length;
+>                                     next_bit_buffer = (next_bit_buffer << amp_len) | 64'(amp_code & ((1 << amp_len) - 1)) /* [SIM-PORT] was {48'd0, ...} */;
+>                                     next_bit_count = next_bit_count + amp_len;
+> 
+>                                     zero_run <= 6'd0;
+>                                     ac_idx   <= ac_idx + 1'b1;
+>                                     state    <= SCAN_AC;
+>                                 end
+>                             end
+> 
+>                             SEND_EOB: begin
+>                                 if (zero_run > 0 || (ac_idx == 64 && coeff_buf[63] == 0)) begin
+>                                     huff_res = get_ac_lum_huff(8'h00);
+>                                     next_bit_buffer = (next_bit_buffer << huff_res.length) | 64'(huff_res.code & ((1 << huff_res.length) - 1)) /* [SIM-PORT] was {48'd0, ...} */;
+>                                     next_bit_count = next_bit_count + huff_res.length;
+>                                 end
+>                                 if (is_last_block) begin
+>                                     state <= FLUSH;
+>                                 end else begin
+>                                     state <= IDLE;
+>                                 end
+>                             end
+> 
+>                             // FIX (Bug #6 + #7): FLUSH stays until ALL bits are drained,
+>                             // no pending 0xFF stuffing, and output port is idle.
+>                             FLUSH: begin
+>                                 if (!m_axis_tvalid && next_bit_count == 0 && !last_was_ff) begin
+>                                     state         <= IDLE;
+>                                     is_last_block <= 1'b0;
+>                                 end
+>                             end
+> 
+>                             default: ;
+>                         endcase
+>                     end
+>                 end
+>             endcase
+> 
+>             // 3. Centralized Bit-to-Byte Emission (Consuming bits from buffer)
+>             // This block runs whenever the output port can accept data.
+>             if (!m_axis_tvalid || m_axis_tready) begin
+>                 if (last_was_ff) begin
+>                     // Emit mandatory 0x00 byte stuffing after 0xFF
+>                     m_axis_tdata  <= 8'h00;
+>                     m_axis_tvalid <= 1'b1;
+>                     last_was_ff   <= 1'b0;
+>                     // If we are in FLUSH and this stuffing byte is the last thing,
+>                     // assert tlast now.
+>                     if (state == FLUSH && next_bit_count == 0) begin
+>                         m_axis_tlast <= 1'b1;
+>                     end
+>                 end else if (next_bit_count >= 8) begin
+>                     // Emit a full byte from the top of the bit buffer
+>                     current_byte = (next_bit_buffer >> (next_bit_count - 8)) & 8'hFF;
+>                     m_axis_tdata  <= current_byte;
+>                     m_axis_tvalid <= 1'b1;
+>                     next_bit_count = next_bit_count - 8;
+>                     if (current_byte == 8'hFF) begin
+>                         // Need to emit 0x00 stuffing next — do NOT assert tlast yet
+>                         last_was_ff <= 1'b1;
+>                     end else if (state == FLUSH && next_bit_count == 0) begin
+>                         // This was the last real byte — terminate the stream
+>                         m_axis_tlast <= 1'b1;
+>                     end
+>                 end else if (state == FLUSH) begin
+>                     // FIX (Bug #7): Only enter here when state==FLUSH and 0 < bits < 8.
+>                     // Pad remaining bits with 1s (JPEG standard) to form a full byte.
+>                     // NEVER emit 0xFF with tlast (it's a reserved JPEG marker byte).
+>                     if (next_bit_count > 0) begin
+>                         // Shift remaining bits to MSB and fill LSBs with 1s
+>                         current_byte = ((next_bit_buffer & ((7'd1 << next_bit_count) - 1)) << (8 - next_bit_count))
+>                                        | ((8'd1 << (8 - next_bit_count)) - 1);
+>                         m_axis_tdata  <= current_byte;
+>                         m_axis_tvalid <= 1'b1;
+>                         next_bit_count = 0;
+>                         if (current_byte == 8'hFF) begin
+>                             // Even the padding byte hit 0xFF — must stuff it
+>                             last_was_ff <= 1'b1;
+>                             // tlast will be asserted after the 0x00 stuffing byte above
+>                         end else begin
+>                             m_axis_tlast <= 1'b1;
+>                         end
+>                     end
+>                     // If next_bit_count == 0 here, nothing to emit.
+>                     // The FLUSH state exit logic above will fire next cycle.
+>                 end
+>             end
+> 
+>             bit_count  <= next_bit_count;
+>             bit_buffer <= next_bit_buffer;
+>         end
+>     end
+> 
+> endmodule
+diff -r proj/rtl/jpeg_huffman_pkg.sv sim_rtl/jpeg_huffman_pkg.sv
+1,195c1,195
+< `timescale 1ns / 1ps
+< package jpeg_huffman_pkg;
+< 
+<     typedef struct packed {
+<         logic [4:0]  length;
+<         logic [15:0] code;
+<     } huff_code_t;
+< 
+<     function automatic huff_code_t get_dc_lum_huff(logic [3:0] cat);
+<         case (cat)
+<             4'd 0: return '{length: 5'd 2, code: 16'h0000};
+<             4'd 1: return '{length: 5'd 3, code: 16'h0002};
+<             4'd 2: return '{length: 5'd 3, code: 16'h0003};
+<             4'd 3: return '{length: 5'd 3, code: 16'h0004};
+<             4'd 4: return '{length: 5'd 3, code: 16'h0005};
+<             4'd 5: return '{length: 5'd 3, code: 16'h0006};
+<             4'd 6: return '{length: 5'd 4, code: 16'h000e};
+<             4'd 7: return '{length: 5'd 5, code: 16'h001e};
+<             4'd 8: return '{length: 5'd 6, code: 16'h003e};
+<             4'd 9: return '{length: 5'd 7, code: 16'h007e};
+<             4'd10: return '{length: 5'd 8, code: 16'h00fe};
+<             4'd11: return '{length: 5'd 9, code: 16'h01fe};
+<             default: return '{length: 5'd0, code: 16'h0000};
+<         endcase
+<     endfunction
+< 
+<     function automatic huff_code_t get_ac_lum_huff(input [7:0] run_cat);
+<         case (run_cat)
+<             8'h01: return '{length: 5'd 2, code: 16'h0000};
+<             8'h02: return '{length: 5'd 2, code: 16'h0001};
+<             8'h03: return '{length: 5'd 3, code: 16'h0004};
+<             8'h00: return '{length: 5'd 4, code: 16'h000a};
+<             8'h04: return '{length: 5'd 4, code: 16'h000b};
+<             8'h11: return '{length: 5'd 4, code: 16'h000c};
+<             8'h05: return '{length: 5'd 5, code: 16'h001a};
+<             8'h12: return '{length: 5'd 5, code: 16'h001b};
+<             8'h21: return '{length: 5'd 5, code: 16'h001c};
+<             8'h31: return '{length: 5'd 6, code: 16'h003a};
+<             8'h41: return '{length: 5'd 6, code: 16'h003b};
+<             8'h06: return '{length: 5'd 7, code: 16'h0078};
+<             8'h13: return '{length: 5'd 7, code: 16'h0079};
+<             8'h51: return '{length: 5'd 7, code: 16'h007a};
+<             8'h61: return '{length: 5'd 7, code: 16'h007b};
+<             8'h07: return '{length: 5'd 8, code: 16'h00f8};
+<             8'h22: return '{length: 5'd 8, code: 16'h00f9};
+<             8'h71: return '{length: 5'd 8, code: 16'h00fa};
+<             8'h14: return '{length: 5'd 9, code: 16'h01f6};
+<             8'h32: return '{length: 5'd 9, code: 16'h01f7};
+<             8'h81: return '{length: 5'd 9, code: 16'h01f8};
+<             8'h91: return '{length: 5'd 9, code: 16'h01f9};
+<             8'ha1: return '{length: 5'd 9, code: 16'h01fa};
+<             8'h08: return '{length: 5'd10, code: 16'h03f6};
+<             8'h23: return '{length: 5'd10, code: 16'h03f7};
+<             8'h42: return '{length: 5'd10, code: 16'h03f8};
+<             8'hb1: return '{length: 5'd10, code: 16'h03f9};
+<             8'hc1: return '{length: 5'd10, code: 16'h03fa};
+<             8'h15: return '{length: 5'd11, code: 16'h07f6};
+<             8'h52: return '{length: 5'd11, code: 16'h07f7};
+<             8'hd1: return '{length: 5'd11, code: 16'h07f8};
+<             8'hf0: return '{length: 5'd11, code: 16'h07f9};
+<             8'h24: return '{length: 5'd12, code: 16'h0ff4};
+<             8'h33: return '{length: 5'd12, code: 16'h0ff5};
+<             8'h62: return '{length: 5'd12, code: 16'h0ff6};
+<             8'h72: return '{length: 5'd12, code: 16'h0ff7};
+<             8'h82: return '{length: 5'd15, code: 16'h7fc0};
+<             8'h09: return '{length: 5'd16, code: 16'hff82};
+<             8'h0a: return '{length: 5'd16, code: 16'hff83};
+<             8'h16: return '{length: 5'd16, code: 16'hff84};
+<             8'h17: return '{length: 5'd16, code: 16'hff85};
+<             8'h18: return '{length: 5'd16, code: 16'hff86};
+<             8'h19: return '{length: 5'd16, code: 16'hff87};
+<             8'h1a: return '{length: 5'd16, code: 16'hff88};
+<             8'h25: return '{length: 5'd16, code: 16'hff89};
+<             8'h26: return '{length: 5'd16, code: 16'hff8a};
+<             8'h27: return '{length: 5'd16, code: 16'hff8b};
+<             8'h28: return '{length: 5'd16, code: 16'hff8c};
+<             8'h29: return '{length: 5'd16, code: 16'hff8d};
+<             8'h2a: return '{length: 5'd16, code: 16'hff8e};
+<             8'h34: return '{length: 5'd16, code: 16'hff8f};
+<             8'h35: return '{length: 5'd16, code: 16'hff90};
+<             8'h36: return '{length: 5'd16, code: 16'hff91};
+<             8'h37: return '{length: 5'd16, code: 16'hff92};
+<             8'h38: return '{length: 5'd16, code: 16'hff93};
+<             8'h39: return '{length: 5'd16, code: 16'hff94};
+<             8'h3a: return '{length: 5'd16, code: 16'hff95};
+<             8'h43: return '{length: 5'd16, code: 16'hff96};
+<             8'h44: return '{length: 5'd16, code: 16'hff97};
+<             8'h45: return '{length: 5'd16, code: 16'hff98};
+<             8'h46: return '{length: 5'd16, code: 16'hff99};
+<             8'h47: return '{length: 5'd16, code: 16'hff9a};
+<             8'h48: return '{length: 5'd16, code: 16'hff9b};
+<             8'h49: return '{length: 5'd16, code: 16'hff9c};
+<             8'h4a: return '{length: 5'd16, code: 16'hff9d};
+<             8'h53: return '{length: 5'd16, code: 16'hff9e};
+<             8'h54: return '{length: 5'd16, code: 16'hff9f};
+<             8'h55: return '{length: 5'd16, code: 16'hffa0};
+<             8'h56: return '{length: 5'd16, code: 16'hffa1};
+<             8'h57: return '{length: 5'd16, code: 16'hffa2};
+<             8'h58: return '{length: 5'd16, code: 16'hffa3};
+<             8'h59: return '{length: 5'd16, code: 16'hffa4};
+<             8'h5a: return '{length: 5'd16, code: 16'hffa5};
+<             8'h63: return '{length: 5'd16, code: 16'hffa6};
+<             8'h64: return '{length: 5'd16, code: 16'hffa7};
+<             8'h65: return '{length: 5'd16, code: 16'hffa8};
+<             8'h66: return '{length: 5'd16, code: 16'hffa9};
+<             8'h67: return '{length: 5'd16, code: 16'hffaa};
+<             8'h68: return '{length: 5'd16, code: 16'hffab};
+<             8'h69: return '{length: 5'd16, code: 16'hffac};
+<             8'h6a: return '{length: 5'd16, code: 16'hffad};
+<             8'h73: return '{length: 5'd16, code: 16'hffae};
+<             8'h74: return '{length: 5'd16, code: 16'hffaf};
+<             8'h75: return '{length: 5'd16, code: 16'hffb0};
+<             8'h76: return '{length: 5'd16, code: 16'hffb1};
+<             8'h77: return '{length: 5'd16, code: 16'hffb2};
+<             8'h78: return '{length: 5'd16, code: 16'hffb3};
+<             8'h79: return '{length: 5'd16, code: 16'hffb4};
+<             8'h7a: return '{length: 5'd16, code: 16'hffb5};
+<             8'h83: return '{length: 5'd16, code: 16'hffb6};
+<             8'h84: return '{length: 5'd16, code: 16'hffb7};
+<             8'h85: return '{length: 5'd16, code: 16'hffb8};
+<             8'h86: return '{length: 5'd16, code: 16'hffb9};
+<             8'h87: return '{length: 5'd16, code: 16'hffba};
+<             8'h88: return '{length: 5'd16, code: 16'hffbb};
+<             8'h89: return '{length: 5'd16, code: 16'hffbc};
+<             8'h8a: return '{length: 5'd16, code: 16'hffbd};
+<             8'h92: return '{length: 5'd16, code: 16'hffbe};
+<             8'h93: return '{length: 5'd16, code: 16'hffbf};
+<             8'h94: return '{length: 5'd16, code: 16'hffc0};
+<             8'h95: return '{length: 5'd16, code: 16'hffc1};
+<             8'h96: return '{length: 5'd16, code: 16'hffc2};
+<             8'h97: return '{length: 5'd16, code: 16'hffc3};
+<             8'h98: return '{length: 5'd16, code: 16'hffc4};
+<             8'h99: return '{length: 5'd16, code: 16'hffc5};
+<             8'h9a: return '{length: 5'd16, code: 16'hffc6};
+<             8'ha2: return '{length: 5'd16, code: 16'hffc7};
+<             8'ha3: return '{length: 5'd16, code: 16'hffc8};
+<             8'ha4: return '{length: 5'd16, code: 16'hffc9};
+<             8'ha5: return '{length: 5'd16, code: 16'hffca};
+<             8'ha6: return '{length: 5'd16, code: 16'hffcb};
+<             8'ha7: return '{length: 5'd16, code: 16'hffcc};
+<             8'ha8: return '{length: 5'd16, code: 16'hffcd};
+<             8'ha9: return '{length: 5'd16, code: 16'hffce};
+<             8'haa: return '{length: 5'd16, code: 16'hffcf};
+<             8'hb2: return '{length: 5'd16, code: 16'hffd0};
+<             8'hb3: return '{length: 5'd16, code: 16'hffd1};
+<             8'hb4: return '{length: 5'd16, code: 16'hffd2};
+<             8'hb5: return '{length: 5'd16, code: 16'hffd3};
+<             8'hb6: return '{length: 5'd16, code: 16'hffd4};
+<             8'hb7: return '{length: 5'd16, code: 16'hffd5};
+<             8'hb8: return '{length: 5'd16, code: 16'hffd6};
+<             8'hb9: return '{length: 5'd16, code: 16'hffd7};
+<             8'hba: return '{length: 5'd16, code: 16'hffd8};
+<             8'hc2: return '{length: 5'd16, code: 16'hffd9};
+<             8'hc3: return '{length: 5'd16, code: 16'hffda};
+<             8'hc4: return '{length: 5'd16, code: 16'hffdb};
+<             8'hc5: return '{length: 5'd16, code: 16'hffdc};
+<             8'hc6: return '{length: 5'd16, code: 16'hffdd};
+<             8'hc7: return '{length: 5'd16, code: 16'hffde};
+<             8'hc8: return '{length: 5'd16, code: 16'hffdf};
+<             8'hc9: return '{length: 5'd16, code: 16'hffe0};
+<             8'hca: return '{length: 5'd16, code: 16'hffe1};
+<             8'hd2: return '{length: 5'd16, code: 16'hffe2};
+<             8'hd3: return '{length: 5'd16, code: 16'hffe3};
+<             8'hd4: return '{length: 5'd16, code: 16'hffe4};
+<             8'hd5: return '{length: 5'd16, code: 16'hffe5};
+<             8'hd6: return '{length: 5'd16, code: 16'hffe6};
+<             8'hd7: return '{length: 5'd16, code: 16'hffe7};
+<             8'hd8: return '{length: 5'd16, code: 16'hffe8};
+<             8'hd9: return '{length: 5'd16, code: 16'hffe9};
+<             8'hda: return '{length: 5'd16, code: 16'hffea};
+<             8'he1: return '{length: 5'd16, code: 16'hffeb};
+<             8'he2: return '{length: 5'd16, code: 16'hffec};
+<             8'he3: return '{length: 5'd16, code: 16'hffed};
+<             8'he4: return '{length: 5'd16, code: 16'hffee};
+<             8'he5: return '{length: 5'd16, code: 16'hffef};
+<             8'he6: return '{length: 5'd16, code: 16'hfff0};
+<             8'he7: return '{length: 5'd16, code: 16'hfff1};
+<             8'he8: return '{length: 5'd16, code: 16'hfff2};
+<             8'he9: return '{length: 5'd16, code: 16'hfff3};
+<             8'hea: return '{length: 5'd16, code: 16'hfff4};
+<             8'hf1: return '{length: 5'd16, code: 16'hfff5};
+<             8'hf2: return '{length: 5'd16, code: 16'hfff6};
+<             8'hf3: return '{length: 5'd16, code: 16'hfff7};
+<             8'hf4: return '{length: 5'd16, code: 16'hfff8};
+<             8'hf5: return '{length: 5'd16, code: 16'hfff9};
+<             8'hf6: return '{length: 5'd16, code: 16'hfffa};
+<             8'hf7: return '{length: 5'd16, code: 16'hfffb};
+<             8'hf8: return '{length: 5'd16, code: 16'hfffc};
+<             8'hf9: return '{length: 5'd16, code: 16'hfffd};
+<             8'hfa: return '{length: 5'd16, code: 16'hfffe};
+<             default: return '{length: 5'd2, code: 16'h0000};
+<         endcase
+<     endfunction
+< 
+< endpackage
+---
+> `timescale 1ns / 1ps
+> package jpeg_huffman_pkg;
+> 
+>     typedef struct packed {
+>         logic [4:0]  length;
+>         logic [15:0] code;
+>     } huff_code_t;
+> 
+>     function automatic huff_code_t get_dc_lum_huff(logic [3:0] cat);
+>         case (cat)
+>             4'd 0: return {5'd2, 16'h0000}; // [SIM-PORT]
+>             4'd 1: return {5'd3, 16'h0002}; // [SIM-PORT]
+>             4'd 2: return {5'd3, 16'h0003}; // [SIM-PORT]
+>             4'd 3: return {5'd3, 16'h0004}; // [SIM-PORT]
+>             4'd 4: return {5'd3, 16'h0005}; // [SIM-PORT]
+>             4'd 5: return {5'd3, 16'h0006}; // [SIM-PORT]
+>             4'd 6: return {5'd4, 16'h000e}; // [SIM-PORT]
+>             4'd 7: return {5'd5, 16'h001e}; // [SIM-PORT]
+>             4'd 8: return {5'd6, 16'h003e}; // [SIM-PORT]
+>             4'd 9: return {5'd7, 16'h007e}; // [SIM-PORT]
+>             4'd10: return {5'd8, 16'h00fe}; // [SIM-PORT]
+>             4'd11: return {5'd9, 16'h01fe}; // [SIM-PORT]
+>             default: return {5'd0, 16'h0000}; // [SIM-PORT]
+>         endcase
+>     endfunction
+> 
+>     function automatic huff_code_t get_ac_lum_huff(input [7:0] run_cat);
+>         case (run_cat)
+>             8'h01: return {5'd2, 16'h0000}; // [SIM-PORT]
+>             8'h02: return {5'd2, 16'h0001}; // [SIM-PORT]
+>             8'h03: return {5'd3, 16'h0004}; // [SIM-PORT]
+>             8'h00: return {5'd4, 16'h000a}; // [SIM-PORT]
+>             8'h04: return {5'd4, 16'h000b}; // [SIM-PORT]
+>             8'h11: return {5'd4, 16'h000c}; // [SIM-PORT]
+>             8'h05: return {5'd5, 16'h001a}; // [SIM-PORT]
+>             8'h12: return {5'd5, 16'h001b}; // [SIM-PORT]
+>             8'h21: return {5'd5, 16'h001c}; // [SIM-PORT]
+>             8'h31: return {5'd6, 16'h003a}; // [SIM-PORT]
+>             8'h41: return {5'd6, 16'h003b}; // [SIM-PORT]
+>             8'h06: return {5'd7, 16'h0078}; // [SIM-PORT]
+>             8'h13: return {5'd7, 16'h0079}; // [SIM-PORT]
+>             8'h51: return {5'd7, 16'h007a}; // [SIM-PORT]
+>             8'h61: return {5'd7, 16'h007b}; // [SIM-PORT]
+>             8'h07: return {5'd8, 16'h00f8}; // [SIM-PORT]
+>             8'h22: return {5'd8, 16'h00f9}; // [SIM-PORT]
+>             8'h71: return {5'd8, 16'h00fa}; // [SIM-PORT]
+>             8'h14: return {5'd9, 16'h01f6}; // [SIM-PORT]
+>             8'h32: return {5'd9, 16'h01f7}; // [SIM-PORT]
+>             8'h81: return {5'd9, 16'h01f8}; // [SIM-PORT]
+>             8'h91: return {5'd9, 16'h01f9}; // [SIM-PORT]
+>             8'ha1: return {5'd9, 16'h01fa}; // [SIM-PORT]
+>             8'h08: return {5'd10, 16'h03f6}; // [SIM-PORT]
+>             8'h23: return {5'd10, 16'h03f7}; // [SIM-PORT]
+>             8'h42: return {5'd10, 16'h03f8}; // [SIM-PORT]
+>             8'hb1: return {5'd10, 16'h03f9}; // [SIM-PORT]
+>             8'hc1: return {5'd10, 16'h03fa}; // [SIM-PORT]
+>             8'h15: return {5'd11, 16'h07f6}; // [SIM-PORT]
+>             8'h52: return {5'd11, 16'h07f7}; // [SIM-PORT]
+>             8'hd1: return {5'd11, 16'h07f8}; // [SIM-PORT]
+>             8'hf0: return {5'd11, 16'h07f9}; // [SIM-PORT]
+>             8'h24: return {5'd12, 16'h0ff4}; // [SIM-PORT]
+>             8'h33: return {5'd12, 16'h0ff5}; // [SIM-PORT]
+>             8'h62: return {5'd12, 16'h0ff6}; // [SIM-PORT]
+>             8'h72: return {5'd12, 16'h0ff7}; // [SIM-PORT]
+>             8'h82: return {5'd15, 16'h7fc0}; // [SIM-PORT]
+>             8'h09: return {5'd16, 16'hff82}; // [SIM-PORT]
+>             8'h0a: return {5'd16, 16'hff83}; // [SIM-PORT]
+>             8'h16: return {5'd16, 16'hff84}; // [SIM-PORT]
+>             8'h17: return {5'd16, 16'hff85}; // [SIM-PORT]
+>             8'h18: return {5'd16, 16'hff86}; // [SIM-PORT]
+>             8'h19: return {5'd16, 16'hff87}; // [SIM-PORT]
+>             8'h1a: return {5'd16, 16'hff88}; // [SIM-PORT]
+>             8'h25: return {5'd16, 16'hff89}; // [SIM-PORT]
+>             8'h26: return {5'd16, 16'hff8a}; // [SIM-PORT]
+>             8'h27: return {5'd16, 16'hff8b}; // [SIM-PORT]
+>             8'h28: return {5'd16, 16'hff8c}; // [SIM-PORT]
+>             8'h29: return {5'd16, 16'hff8d}; // [SIM-PORT]
+>             8'h2a: return {5'd16, 16'hff8e}; // [SIM-PORT]
+>             8'h34: return {5'd16, 16'hff8f}; // [SIM-PORT]
+>             8'h35: return {5'd16, 16'hff90}; // [SIM-PORT]
+>             8'h36: return {5'd16, 16'hff91}; // [SIM-PORT]
+>             8'h37: return {5'd16, 16'hff92}; // [SIM-PORT]
+>             8'h38: return {5'd16, 16'hff93}; // [SIM-PORT]
+>             8'h39: return {5'd16, 16'hff94}; // [SIM-PORT]
+>             8'h3a: return {5'd16, 16'hff95}; // [SIM-PORT]
+>             8'h43: return {5'd16, 16'hff96}; // [SIM-PORT]
+>             8'h44: return {5'd16, 16'hff97}; // [SIM-PORT]
+>             8'h45: return {5'd16, 16'hff98}; // [SIM-PORT]
+>             8'h46: return {5'd16, 16'hff99}; // [SIM-PORT]
+>             8'h47: return {5'd16, 16'hff9a}; // [SIM-PORT]
+>             8'h48: return {5'd16, 16'hff9b}; // [SIM-PORT]
+>             8'h49: return {5'd16, 16'hff9c}; // [SIM-PORT]
+>             8'h4a: return {5'd16, 16'hff9d}; // [SIM-PORT]
+>             8'h53: return {5'd16, 16'hff9e}; // [SIM-PORT]
+>             8'h54: return {5'd16, 16'hff9f}; // [SIM-PORT]
+>             8'h55: return {5'd16, 16'hffa0}; // [SIM-PORT]
+>             8'h56: return {5'd16, 16'hffa1}; // [SIM-PORT]
+>             8'h57: return {5'd16, 16'hffa2}; // [SIM-PORT]
+>             8'h58: return {5'd16, 16'hffa3}; // [SIM-PORT]
+>             8'h59: return {5'd16, 16'hffa4}; // [SIM-PORT]
+>             8'h5a: return {5'd16, 16'hffa5}; // [SIM-PORT]
+>             8'h63: return {5'd16, 16'hffa6}; // [SIM-PORT]
+>             8'h64: return {5'd16, 16'hffa7}; // [SIM-PORT]
+>             8'h65: return {5'd16, 16'hffa8}; // [SIM-PORT]
+>             8'h66: return {5'd16, 16'hffa9}; // [SIM-PORT]
+>             8'h67: return {5'd16, 16'hffaa}; // [SIM-PORT]
+>             8'h68: return {5'd16, 16'hffab}; // [SIM-PORT]
+>             8'h69: return {5'd16, 16'hffac}; // [SIM-PORT]
+>             8'h6a: return {5'd16, 16'hffad}; // [SIM-PORT]
+>             8'h73: return {5'd16, 16'hffae}; // [SIM-PORT]
+>             8'h74: return {5'd16, 16'hffaf}; // [SIM-PORT]
+>             8'h75: return {5'd16, 16'hffb0}; // [SIM-PORT]
+>             8'h76: return {5'd16, 16'hffb1}; // [SIM-PORT]
+>             8'h77: return {5'd16, 16'hffb2}; // [SIM-PORT]
+>             8'h78: return {5'd16, 16'hffb3}; // [SIM-PORT]
+>             8'h79: return {5'd16, 16'hffb4}; // [SIM-PORT]
+>             8'h7a: return {5'd16, 16'hffb5}; // [SIM-PORT]
+>             8'h83: return {5'd16, 16'hffb6}; // [SIM-PORT]
+>             8'h84: return {5'd16, 16'hffb7}; // [SIM-PORT]
+>             8'h85: return {5'd16, 16'hffb8}; // [SIM-PORT]
+>             8'h86: return {5'd16, 16'hffb9}; // [SIM-PORT]
+>             8'h87: return {5'd16, 16'hffba}; // [SIM-PORT]
+>             8'h88: return {5'd16, 16'hffbb}; // [SIM-PORT]
+>             8'h89: return {5'd16, 16'hffbc}; // [SIM-PORT]
+>             8'h8a: return {5'd16, 16'hffbd}; // [SIM-PORT]
+>             8'h92: return {5'd16, 16'hffbe}; // [SIM-PORT]
+>             8'h93: return {5'd16, 16'hffbf}; // [SIM-PORT]
+>             8'h94: return {5'd16, 16'hffc0}; // [SIM-PORT]
+>             8'h95: return {5'd16, 16'hffc1}; // [SIM-PORT]
+>             8'h96: return {5'd16, 16'hffc2}; // [SIM-PORT]
+>             8'h97: return {5'd16, 16'hffc3}; // [SIM-PORT]
+>             8'h98: return {5'd16, 16'hffc4}; // [SIM-PORT]
+>             8'h99: return {5'd16, 16'hffc5}; // [SIM-PORT]
+>             8'h9a: return {5'd16, 16'hffc6}; // [SIM-PORT]
+>             8'ha2: return {5'd16, 16'hffc7}; // [SIM-PORT]
+>             8'ha3: return {5'd16, 16'hffc8}; // [SIM-PORT]
+>             8'ha4: return {5'd16, 16'hffc9}; // [SIM-PORT]
+>             8'ha5: return {5'd16, 16'hffca}; // [SIM-PORT]
+>             8'ha6: return {5'd16, 16'hffcb}; // [SIM-PORT]
+>             8'ha7: return {5'd16, 16'hffcc}; // [SIM-PORT]
+>             8'ha8: return {5'd16, 16'hffcd}; // [SIM-PORT]
+>             8'ha9: return {5'd16, 16'hffce}; // [SIM-PORT]
+>             8'haa: return {5'd16, 16'hffcf}; // [SIM-PORT]
+>             8'hb2: return {5'd16, 16'hffd0}; // [SIM-PORT]
+>             8'hb3: return {5'd16, 16'hffd1}; // [SIM-PORT]
+>             8'hb4: return {5'd16, 16'hffd2}; // [SIM-PORT]
+>             8'hb5: return {5'd16, 16'hffd3}; // [SIM-PORT]
+>             8'hb6: return {5'd16, 16'hffd4}; // [SIM-PORT]
+>             8'hb7: return {5'd16, 16'hffd5}; // [SIM-PORT]
+>             8'hb8: return {5'd16, 16'hffd6}; // [SIM-PORT]
+>             8'hb9: return {5'd16, 16'hffd7}; // [SIM-PORT]
+>             8'hba: return {5'd16, 16'hffd8}; // [SIM-PORT]
+>             8'hc2: return {5'd16, 16'hffd9}; // [SIM-PORT]
+>             8'hc3: return {5'd16, 16'hffda}; // [SIM-PORT]
+>             8'hc4: return {5'd16, 16'hffdb}; // [SIM-PORT]
+>             8'hc5: return {5'd16, 16'hffdc}; // [SIM-PORT]
+>             8'hc6: return {5'd16, 16'hffdd}; // [SIM-PORT]
+>             8'hc7: return {5'd16, 16'hffde}; // [SIM-PORT]
+>             8'hc8: return {5'd16, 16'hffdf}; // [SIM-PORT]
+>             8'hc9: return {5'd16, 16'hffe0}; // [SIM-PORT]
+>             8'hca: return {5'd16, 16'hffe1}; // [SIM-PORT]
+>             8'hd2: return {5'd16, 16'hffe2}; // [SIM-PORT]
+>             8'hd3: return {5'd16, 16'hffe3}; // [SIM-PORT]
+>             8'hd4: return {5'd16, 16'hffe4}; // [SIM-PORT]
+>             8'hd5: return {5'd16, 16'hffe5}; // [SIM-PORT]
+>             8'hd6: return {5'd16, 16'hffe6}; // [SIM-PORT]
+>             8'hd7: return {5'd16, 16'hffe7}; // [SIM-PORT]
+>             8'hd8: return {5'd16, 16'hffe8}; // [SIM-PORT]
+>             8'hd9: return {5'd16, 16'hffe9}; // [SIM-PORT]
+>             8'hda: return {5'd16, 16'hffea}; // [SIM-PORT]
+>             8'he1: return {5'd16, 16'hffeb}; // [SIM-PORT]
+>             8'he2: return {5'd16, 16'hffec}; // [SIM-PORT]
+>             8'he3: return {5'd16, 16'hffed}; // [SIM-PORT]
+>             8'he4: return {5'd16, 16'hffee}; // [SIM-PORT]
+>             8'he5: return {5'd16, 16'hffef}; // [SIM-PORT]
+>             8'he6: return {5'd16, 16'hfff0}; // [SIM-PORT]
+>             8'he7: return {5'd16, 16'hfff1}; // [SIM-PORT]
+>             8'he8: return {5'd16, 16'hfff2}; // [SIM-PORT]
+>             8'he9: return {5'd16, 16'hfff3}; // [SIM-PORT]
+>             8'hea: return {5'd16, 16'hfff4}; // [SIM-PORT]
+>             8'hf1: return {5'd16, 16'hfff5}; // [SIM-PORT]
+>             8'hf2: return {5'd16, 16'hfff6}; // [SIM-PORT]
+>             8'hf3: return {5'd16, 16'hfff7}; // [SIM-PORT]
+>             8'hf4: return {5'd16, 16'hfff8}; // [SIM-PORT]
+>             8'hf5: return {5'd16, 16'hfff9}; // [SIM-PORT]
+>             8'hf6: return {5'd16, 16'hfffa}; // [SIM-PORT]
+>             8'hf7: return {5'd16, 16'hfffb}; // [SIM-PORT]
+>             8'hf8: return {5'd16, 16'hfffc}; // [SIM-PORT]
+>             8'hf9: return {5'd16, 16'hfffd}; // [SIM-PORT]
+>             8'hfa: return {5'd16, 16'hfffe}; // [SIM-PORT]
+>             default: return {5'd2, 16'h0000}; // [SIM-PORT]
+>         endcase
+>     endfunction
+> 
+> endpackage
+diff -r proj/rtl/jpeg_pkg.sv sim_rtl/jpeg_pkg.sv
+1,30c1,91
+< `timescale 1ns / 1ps
+< package jpeg_pkg;
+< 
+<     // AXI-Stream constants
+<     parameter AXI_DATA_WIDTH = 8;
+<     
+<     // JPEG Constants
+<     parameter BLOCK_SIZE = 8;
+<     parameter BLOCK_PIXELS = 64;
+< 
+<     // Standard Luminance Quantization Table (Zig-Zag order is typically used in encoding, 
+<     // but here we provide the standard 2D 8x8 table for clarity. 
+<     // Our hardware will apply it block-wise).
+<     const logic [7:0] LUMINANCE_QUANT_TABLE [0:63] = '{
+<         16, 11, 10, 16,  24,  40,  51,  61,
+<         12, 12, 14, 19,  26,  58,  60,  55,
+<         14, 13, 16, 24,  40,  57,  69,  56,
+<         14, 17, 22, 29,  51,  87,  80,  62,
+<         18, 22, 37, 56,  68, 109, 103,  77,
+<         24, 35, 55, 64,  81, 104, 113,  92,
+<         49, 64, 78, 87, 103, 121, 120, 101,
+<         72, 92, 95, 98, 112, 100, 103,  99
+<     };
+< 
+<     // Derived types
+<     typedef logic [7:0] pixel_t;
+<     typedef logic signed [11:0] dct_coeff_t; // DCT coefficients can be larger than 8 bits
+<     typedef logic signed [11:0] quant_coeff_t;
+< 
+< endpackage : jpeg_pkg
+---
+> `timescale 1ns / 1ps
+> package jpeg_pkg;
+> 
+>     // AXI-Stream constants
+>     parameter AXI_DATA_WIDTH = 8;
+>     
+>     // JPEG Constants
+>     parameter BLOCK_SIZE = 8;
+>     parameter BLOCK_PIXELS = 64;
+> 
+>     // Standard Luminance Quantization Table (Zig-Zag order is typically used in encoding, 
+>     // but here we provide the standard 2D 8x8 table for clarity. 
+>     // Our hardware will apply it block-wise).
+>     // [SIM-PORT] Icarus Verilog does not support const unpacked-array package
+>     // constants; the identical 64 table values are returned by a function.
+>     function automatic logic [7:0] lum_q(input logic [5:0] idx);
+>         case (idx)
+>             6'd0: lum_q = 8'd16;
+>             6'd1: lum_q = 8'd11;
+>             6'd2: lum_q = 8'd10;
+>             6'd3: lum_q = 8'd16;
+>             6'd4: lum_q = 8'd24;
+>             6'd5: lum_q = 8'd40;
+>             6'd6: lum_q = 8'd51;
+>             6'd7: lum_q = 8'd61;
+>             6'd8: lum_q = 8'd12;
+>             6'd9: lum_q = 8'd12;
+>             6'd10: lum_q = 8'd14;
+>             6'd11: lum_q = 8'd19;
+>             6'd12: lum_q = 8'd26;
+>             6'd13: lum_q = 8'd58;
+>             6'd14: lum_q = 8'd60;
+>             6'd15: lum_q = 8'd55;
+>             6'd16: lum_q = 8'd14;
+>             6'd17: lum_q = 8'd13;
+>             6'd18: lum_q = 8'd16;
+>             6'd19: lum_q = 8'd24;
+>             6'd20: lum_q = 8'd40;
+>             6'd21: lum_q = 8'd57;
+>             6'd22: lum_q = 8'd69;
+>             6'd23: lum_q = 8'd56;
+>             6'd24: lum_q = 8'd14;
+>             6'd25: lum_q = 8'd17;
+>             6'd26: lum_q = 8'd22;
+>             6'd27: lum_q = 8'd29;
+>             6'd28: lum_q = 8'd51;
+>             6'd29: lum_q = 8'd87;
+>             6'd30: lum_q = 8'd80;
+>             6'd31: lum_q = 8'd62;
+>             6'd32: lum_q = 8'd18;
+>             6'd33: lum_q = 8'd22;
+>             6'd34: lum_q = 8'd37;
+>             6'd35: lum_q = 8'd56;
+>             6'd36: lum_q = 8'd68;
+>             6'd37: lum_q = 8'd109;
+>             6'd38: lum_q = 8'd103;
+>             6'd39: lum_q = 8'd77;
+>             6'd40: lum_q = 8'd24;
+>             6'd41: lum_q = 8'd35;
+>             6'd42: lum_q = 8'd55;
+>             6'd43: lum_q = 8'd64;
+>             6'd44: lum_q = 8'd81;
+>             6'd45: lum_q = 8'd104;
+>             6'd46: lum_q = 8'd113;
+>             6'd47: lum_q = 8'd92;
+>             6'd48: lum_q = 8'd49;
+>             6'd49: lum_q = 8'd64;
+>             6'd50: lum_q = 8'd78;
+>             6'd51: lum_q = 8'd87;
+>             6'd52: lum_q = 8'd103;
+>             6'd53: lum_q = 8'd121;
+>             6'd54: lum_q = 8'd120;
+>             6'd55: lum_q = 8'd101;
+>             6'd56: lum_q = 8'd72;
+>             6'd57: lum_q = 8'd92;
+>             6'd58: lum_q = 8'd95;
+>             6'd59: lum_q = 8'd98;
+>             6'd60: lum_q = 8'd112;
+>             6'd61: lum_q = 8'd100;
+>             6'd62: lum_q = 8'd103;
+>             6'd63: lum_q = 8'd99;
+>             default: lum_q = 8'd1;
+>         endcase
+>     endfunction
+> 
+>     // Derived types
+>     typedef logic [7:0] pixel_t;
+>     typedef logic signed [11:0] dct_coeff_t; // DCT coefficients can be larger than 8 bits
+>     typedef logic signed [11:0] quant_coeff_t;
+> 
+> endpackage : jpeg_pkg
+diff -r proj/rtl/quantizer.sv sim_rtl/quantizer.sv
+31c31
+<             reciprocal_table[i] = get_reciprocal(LUMINANCE_QUANT_TABLE[i]);
+---
+>             reciprocal_table[i] = get_reciprocal(lum_q(i[5:0]));
+59c59
+<                 mult_res <= s_axis_tdata * signed'({1'b0, reciprocal_table[pixel_cnt]});
+---
+>                 mult_res <= s_axis_tdata * $signed({1'b0, reciprocal_table[pixel_cnt]}) /* [SIM-PORT] signed'() -> $signed() */;
+70c70
+<             if (valid_p1) begin
+---
+>             if (valid_p1) begin : g_round // [SIM-PORT] named block for local decl
+Only in sim_rtl: x
+diff -r proj/rtl/zigzag_reorder.sv sim_rtl/zigzag_reorder.sv
+1,165c1,226
+< `timescale 1ns / 1ps
+< 
+< // =============================================================================
+< // Zig-Zag Reordering Module
+< // Reorders 8x8 block into JPEG-standard zig-zag order
+< // =============================================================================
+< 
+< module zigzag_reorder (
+<     input  logic        clk,
+<     input  logic        rst_n,
+< 
+<     // AXI4-Stream Input
+<     input  logic signed [11:0] s_axis_tdata,
+<     input  logic        s_axis_tvalid,
+<     output logic        s_axis_tready,
+<     input  logic        s_axis_tlast,
+< 
+<     // AXI4-Stream Output (Zig-Zag reordered)
+<     output logic signed [11:0] m_axis_tdata,
+<     output logic        m_axis_tvalid,
+<     input  logic        m_axis_tready,
+<     output logic        m_axis_tlast
+< );
+< 
+<     // ZIGZAG Index array (Standard ZigZag for Row-Major input)
+<     localparam logic [5:0] ZIGZAG_INDEX [0:63] = '{
+<         0, 1, 8, 16, 9, 2, 3, 10,
+<         17, 24, 32, 25, 18, 11, 4, 5,
+<         12, 19, 26, 33, 40, 48, 41, 34,
+<         27, 20, 13, 6, 7, 14, 21, 28,
+<         35, 42, 49, 56, 57, 50, 43, 36,
+<         29, 22, 15, 23, 30, 37, 44, 51,
+<         58, 59, 52, 45, 38, 31, 39, 46,
+<         53, 60, 61, 54, 47, 55, 62, 63
+<     };
+< 
+<     // Buffer for incoming 8x8 block
+<     logic signed [11:0] block_buf [0:63];
+<     logic [6:0] write_idx;
+<     logic [6:0] read_idx;
+<     logic write_done;
+< 
+<     // States
+<     typedef enum logic [1:0] {
+<         IDLE,
+<         WRITE_BLOCK,
+<         READ_ZIGZAG
+<     } state_t;
+< 
+<     state_t state_q, state_d;
+< 
+<     logic stall;
+<     assign stall = m_axis_tvalid && !m_axis_tready;
+<     assign s_axis_tready = !stall && (state_q == IDLE || (state_q == WRITE_BLOCK && !write_done));
+< 
+<     // State machine
+<     always_ff @(posedge clk or negedge rst_n) begin
+<         if (!rst_n) begin
+<             state_q <= IDLE;
+<         end else if (!stall) begin
+<             state_q <= state_d;
+<         end
+<     end
+< 
+<     always_comb begin
+<         state_d = state_q;
+<         case (state_q)
+<             IDLE: begin
+<                 if (s_axis_tvalid)
+<                     state_d = WRITE_BLOCK;
+<             end
+<             WRITE_BLOCK: begin
+<                 if (write_done)
+<                     state_d = READ_ZIGZAG;
+<             end
+<             READ_ZIGZAG: begin
+<                 if (read_idx == 7'd63)
+<                     state_d = IDLE;
+<             end
+<             default: state_d = IDLE;
+<         endcase
+<     end
+< 
+<     logic block_last;
+< 
+<     // Write incoming coefficients to buffer
+<     always_ff @(posedge clk or negedge rst_n) begin
+<         if (!rst_n) begin
+<             write_idx  <= 7'd0;
+<             write_done <= 1'b0;
+<             block_last <= 1'b0;
+<         end else if (!stall) begin
+<             case (state_q)
+<                 IDLE: begin
+<                     write_done <= 1'b0;  // Clear every cycle in IDLE
+<                     if (s_axis_tvalid && s_axis_tready) begin
+<                         block_buf[7'd0] <= s_axis_tdata;
+<                         write_idx  <= 7'd1;
+<                         block_last <= s_axis_tlast;
+<                     end else begin
+<                         write_idx  <= 7'd0;
+<                         block_last <= 1'b0;
+<                     end
+<                 end
+<                 WRITE_BLOCK: begin
+<                     if (s_axis_tvalid && s_axis_tready) begin
+<                         block_buf[write_idx] <= s_axis_tdata;
+<                         if (s_axis_tlast) block_last <= 1'b1;
+<                         if (write_idx == 7'd63) begin
+<                             write_done <= 1'b1;
+<                             write_idx  <= 7'd0;
+<                         end else begin
+<                             write_idx  <= write_idx + 1'b1;
+<                         end
+<                     end
+<                 end
+<                 READ_ZIGZAG: begin
+<                     write_done <= 1'b0;  // Clear once we start reading
+<                     if (read_idx == 7'd63) block_last <= 1'b0;
+<                 end
+<                 default: begin
+<                     write_done <= 1'b0;
+<                     block_last <= 1'b0;
+<                 end
+<             endcase
+<         end
+<     end
+< 
+<     // Read in zig-zag order
+<     always_ff @(posedge clk or negedge rst_n) begin
+<         if (!rst_n) begin
+<             read_idx <= 7'd0;
+<         end else if (!stall) begin
+<             case (state_q)
+<                 READ_ZIGZAG: begin
+<                     if (read_idx == 7'd63) begin
+<                         read_idx <= 7'd0;
+<                     end else begin
+<                         read_idx <= read_idx + 1'b1;
+<                     end
+<                 end
+<                 default: read_idx <= 7'd0;
+<             endcase
+<         end
+<     end
+< 
+<     // Output the zig-zag reordered coefficient
+<     always_ff @(posedge clk or negedge rst_n) begin
+<         if (!rst_n) begin
+<             m_axis_tvalid <= 1'b0;
+<             m_axis_tlast <= 1'b0;
+<             m_axis_tdata <= 12'sd0;
+<         end else if (!stall) begin
+<             if (state_q == READ_ZIGZAG) begin
+<                 m_axis_tdata <= block_buf[ZIGZAG_INDEX[read_idx]];
+<                 m_axis_tvalid <= 1'b1;
+<                 m_axis_tlast <= (read_idx == 7'd63) && block_last;
+<             end else begin
+<                 m_axis_tvalid <= 1'b0;
+<                 m_axis_tlast <= 1'b0;
+<             end
+<         end
+<     end
+< 
+< endmodule
+---
+> `timescale 1ns / 1ps
+> 
+> // =============================================================================
+> // Zig-Zag Reordering Module
+> // Reorders 8x8 block into JPEG-standard zig-zag order
+> // =============================================================================
+> 
+> module zigzag_reorder (
+>     input  logic        clk,
+>     input  logic        rst_n,
+> 
+>     // AXI4-Stream Input
+>     input  logic signed [11:0] s_axis_tdata,
+>     input  logic        s_axis_tvalid,
+>     output logic        s_axis_tready,
+>     input  logic        s_axis_tlast,
+> 
+>     // AXI4-Stream Output (Zig-Zag reordered)
+>     output logic signed [11:0] m_axis_tdata,
+>     output logic        m_axis_tvalid,
+>     input  logic        m_axis_tready,
+>     output logic        m_axis_tlast
+> );
+> 
+>     // ZIGZAG Index array (Standard ZigZag for Row-Major input)
+>     // [SIM-PORT] Icarus Verilog does not support unpacked-array localparams;
+>     // ZIGZAG_INDEX is provided by an equivalent case function with identical values.
+>     function automatic logic [5:0] zz_index(input logic [5:0] idx);
+>         case (idx)
+>             6'd0: zz_index = 6'd0;
+>             6'd1: zz_index = 6'd1;
+>             6'd2: zz_index = 6'd8;
+>             6'd3: zz_index = 6'd16;
+>             6'd4: zz_index = 6'd9;
+>             6'd5: zz_index = 6'd2;
+>             6'd6: zz_index = 6'd3;
+>             6'd7: zz_index = 6'd10;
+>             6'd8: zz_index = 6'd17;
+>             6'd9: zz_index = 6'd24;
+>             6'd10: zz_index = 6'd32;
+>             6'd11: zz_index = 6'd25;
+>             6'd12: zz_index = 6'd18;
+>             6'd13: zz_index = 6'd11;
+>             6'd14: zz_index = 6'd4;
+>             6'd15: zz_index = 6'd5;
+>             6'd16: zz_index = 6'd12;
+>             6'd17: zz_index = 6'd19;
+>             6'd18: zz_index = 6'd26;
+>             6'd19: zz_index = 6'd33;
+>             6'd20: zz_index = 6'd40;
+>             6'd21: zz_index = 6'd48;
+>             6'd22: zz_index = 6'd41;
+>             6'd23: zz_index = 6'd34;
+>             6'd24: zz_index = 6'd27;
+>             6'd25: zz_index = 6'd20;
+>             6'd26: zz_index = 6'd13;
+>             6'd27: zz_index = 6'd6;
+>             6'd28: zz_index = 6'd7;
+>             6'd29: zz_index = 6'd14;
+>             6'd30: zz_index = 6'd21;
+>             6'd31: zz_index = 6'd28;
+>             6'd32: zz_index = 6'd35;
+>             6'd33: zz_index = 6'd42;
+>             6'd34: zz_index = 6'd49;
+>             6'd35: zz_index = 6'd56;
+>             6'd36: zz_index = 6'd57;
+>             6'd37: zz_index = 6'd50;
+>             6'd38: zz_index = 6'd43;
+>             6'd39: zz_index = 6'd36;
+>             6'd40: zz_index = 6'd29;
+>             6'd41: zz_index = 6'd22;
+>             6'd42: zz_index = 6'd15;
+>             6'd43: zz_index = 6'd23;
+>             6'd44: zz_index = 6'd30;
+>             6'd45: zz_index = 6'd37;
+>             6'd46: zz_index = 6'd44;
+>             6'd47: zz_index = 6'd51;
+>             6'd48: zz_index = 6'd58;
+>             6'd49: zz_index = 6'd59;
+>             6'd50: zz_index = 6'd52;
+>             6'd51: zz_index = 6'd45;
+>             6'd52: zz_index = 6'd38;
+>             6'd53: zz_index = 6'd31;
+>             6'd54: zz_index = 6'd39;
+>             6'd55: zz_index = 6'd46;
+>             6'd56: zz_index = 6'd53;
+>             6'd57: zz_index = 6'd60;
+>             6'd58: zz_index = 6'd61;
+>             6'd59: zz_index = 6'd54;
+>             6'd60: zz_index = 6'd47;
+>             6'd61: zz_index = 6'd55;
+>             6'd62: zz_index = 6'd62;
+>             6'd63: zz_index = 6'd63;
+>             default: zz_index = '0;
+>         endcase
+>     endfunction
+> 
+>     // Buffer for incoming 8x8 block
+>     logic signed [11:0] block_buf [0:63];
+>     logic [6:0] write_idx;
+>     logic [6:0] read_idx;
+>     logic write_done;
+> 
+>     // States
+>     typedef enum logic [1:0] {
+>         IDLE,
+>         WRITE_BLOCK,
+>         READ_ZIGZAG
+>     } state_t;
+> 
+>     state_t state_q, state_d;
+> 
+>     logic stall;
+>     assign stall = m_axis_tvalid && !m_axis_tready;
+>     assign s_axis_tready = !stall && (state_q == IDLE || (state_q == WRITE_BLOCK && !write_done));
+> 
+>     // State machine
+>     always_ff @(posedge clk or negedge rst_n) begin
+>         if (!rst_n) begin
+>             state_q <= IDLE;
+>         end else if (!stall) begin
+>             state_q <= state_d;
+>         end
+>     end
+> 
+>     always_comb begin
+>         state_d = state_q;
+>         case (state_q)
+>             IDLE: begin
+>                 if (s_axis_tvalid)
+>                     state_d = WRITE_BLOCK;
+>             end
+>             WRITE_BLOCK: begin
+>                 if (write_done)
+>                     state_d = READ_ZIGZAG;
+>             end
+>             READ_ZIGZAG: begin
+>                 if (read_idx == 7'd63)
+>                     state_d = IDLE;
+>             end
+>             default: state_d = IDLE;
+>         endcase
+>     end
+> 
+>     logic block_last;
+> 
+>     // Write incoming coefficients to buffer
+>     always_ff @(posedge clk or negedge rst_n) begin
+>         if (!rst_n) begin
+>             write_idx  <= 7'd0;
+>             write_done <= 1'b0;
+>             block_last <= 1'b0;
+>         end else if (!stall) begin
+>             case (state_q)
+>                 IDLE: begin
+>                     write_done <= 1'b0;  // Clear every cycle in IDLE
+>                     if (s_axis_tvalid && s_axis_tready) begin
+>                         block_buf[7'd0] <= s_axis_tdata;
+>                         write_idx  <= 7'd1;
+>                         block_last <= s_axis_tlast;
+>                     end else begin
+>                         write_idx  <= 7'd0;
+>                         block_last <= 1'b0;
+>                     end
+>                 end
+>                 WRITE_BLOCK: begin
+>                     if (s_axis_tvalid && s_axis_tready) begin
+>                         block_buf[write_idx] <= s_axis_tdata;
+>                         if (s_axis_tlast) block_last <= 1'b1;
+>                         if (write_idx == 7'd63) begin
+>                             write_done <= 1'b1;
+>                             write_idx  <= 7'd0;
+>                         end else begin
+>                             write_idx  <= write_idx + 1'b1;
+>                         end
+>                     end
+>                 end
+>                 READ_ZIGZAG: begin
+>                     write_done <= 1'b0;  // Clear once we start reading
+>                     if (read_idx == 7'd63) block_last <= 1'b0;
+>                 end
+>                 default: begin
+>                     write_done <= 1'b0;
+>                     block_last <= 1'b0;
+>                 end
+>             endcase
+>         end
+>     end
+> 
+>     // Read in zig-zag order
+>     always_ff @(posedge clk or negedge rst_n) begin
+>         if (!rst_n) begin
+>             read_idx <= 7'd0;
+>         end else if (!stall) begin
+>             case (state_q)
+>                 READ_ZIGZAG: begin
+>                     if (read_idx == 7'd63) begin
+>                         read_idx <= 7'd0;
+>                     end else begin
+>                         read_idx <= read_idx + 1'b1;
+>                     end
+>                 end
+>                 default: read_idx <= 7'd0;
+>             endcase
+>         end
+>     end
+> 
+>     // Output the zig-zag reordered coefficient
+>     always_ff @(posedge clk or negedge rst_n) begin
+>         if (!rst_n) begin
+>             m_axis_tvalid <= 1'b0;
+>             m_axis_tlast <= 1'b0;
+>             m_axis_tdata <= 12'sd0;
+>         end else if (!stall) begin
+>             if (state_q == READ_ZIGZAG) begin
+>                 m_axis_tdata <= block_buf[zz_index(6'(read_idx))];
+>                 m_axis_tvalid <= 1'b1;
+>                 m_axis_tlast <= (read_idx == 7'd63) && block_last;
+>             end else begin
+>                 m_axis_tvalid <= 1'b0;
+>                 m_axis_tlast <= 1'b0;
+>             end
+>         end
+>     end
+> 
+> endmodule

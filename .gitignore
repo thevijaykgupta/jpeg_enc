@@ -1,0 +1,10 @@
+# generated outputs
+verification/runs/
+verification/figures/
+*.vvp
+*.log
+*.wdb
+*.pb
+__pycache__/
+xsim.dir/
+work/**/x
